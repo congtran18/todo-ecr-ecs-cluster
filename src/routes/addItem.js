@@ -1,9 +1,9 @@
+const crypto = require('node:crypto');
 const db = require('../persistence');
-const uuid = require('uuid/v4');
 
 module.exports = async (req, res) => {
     const item = {
-        id: uuid(),
+        id: crypto.randomUUID(),
         name: req.body.name,
         completed: false,
     };

@@ -1,5 +1,11 @@
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+
+const testDbPath = path.join(os.tmpdir(), `lend-todo-test-${process.pid}.db`);
+process.env.SQLITE_DB_LOCATION = testDbPath;
+
 const db = require('../../src/persistence/sqlite');
-const fs = require('fs');
 
 const ITEM = {
     id: '7aef3d7c-d301-4846-8358-2a91ec9d6be3',
@@ -7,9 +13,16 @@ const ITEM = {
     completed: false,
 };
 
-beforeEach(() => {
-    if (fs.existsSync('/etc/todos/todo.db')) {
-        fs.unlinkSync('/etc/todos/todo.db');
+beforeEach(async () => {
+    if (fs.existsSync(testDbPath)) {
+        fs.unlinkSync(testDbPath);
+    }
+});
+
+afterEach(async () => {
+    await db.teardown().catch(() => {});
+    if (fs.existsSync(testDbPath)) {
+        fs.unlinkSync(testDbPath);
     }
 });
 
@@ -19,7 +32,6 @@ test('it initializes correctly', async () => {
 
 test('it can store and retrieve items', async () => {
     await db.init();
-
     await db.storeItem(ITEM);
 
     const items = await db.getItems();
@@ -34,11 +46,7 @@ test('it can update an existing item', async () => {
     expect(initialItems.length).toBe(0);
 
     await db.storeItem(ITEM);
-
-    await db.updateItem(
-        ITEM.id,
-        Object.assign({}, ITEM, { completed: !ITEM.completed }),
-    );
+    await db.updateItem(ITEM.id, Object.assign({}, ITEM, { completed: !ITEM.completed }));
 
     const items = await db.getItems();
     expect(items.length).toBe(1);
@@ -48,7 +56,6 @@ test('it can update an existing item', async () => {
 test('it can remove an existing item', async () => {
     await db.init();
     await db.storeItem(ITEM);
-
     await db.removeItem(ITEM.id);
 
     const items = await db.getItems();

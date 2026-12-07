@@ -1,7 +1,10 @@
 data "aws_caller_identity" "current" {}
 variable "github-email" {}
 variable "github-username" {}
-variable "github-token" {}
+variable "github-token" {
+  type      = string
+  sensitive = true
+}
 variable "key_pair" {}
 variable "pem_key_address" {}
 variable "sg-ports" {}
@@ -13,8 +16,16 @@ variable "github_repository_name" {}
 variable "github_repository_visibility" {}
 variable "region" {}
 variable "profile" {}
-variable "aws_access_key" {}
-variable "aws_secret_key" {}
+variable "aws_access_key" {
+  type      = string
+  default   = ""
+  sensitive = true
+}
+variable "aws_secret_key" {
+  type      = string
+  default   = ""
+  sensitive = true
+}
 variable "jenkins_iam_role_name" {}
 variable "ec2_profile_name" {}
 variable "ec2_volume_size" {}
