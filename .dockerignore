@@ -1,7 +1,12 @@
 node_modules
+npm-debug.log
 .git
+.github
 .terraform
+*.tfstate
+*.tfstate.*
 *.tfvars
 spec
 output.jpg
 README.md
+Jenkinsfile
