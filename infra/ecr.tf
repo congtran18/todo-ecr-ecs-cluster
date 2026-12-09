@@ -7,8 +7,9 @@ resource "aws_ecr_repository" "app" {
     scan_on_push = true
   }
 
+  # KMS with the AWS managed key for ECR: no extra key cost, and key use is logged in CloudTrail.
   encryption_configuration {
-    encryption_type = "AES256"
+    encryption_type = "KMS"
   }
 }
 

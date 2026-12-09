@@ -1,6 +1,6 @@
 resource "aws_cloudwatch_log_group" "app" {
   name              = "/ecs/${local.name}"
-  retention_in_days = 30
+  retention_in_days = var.log_retention_days
 }
 
 resource "aws_ecs_cluster" "app" {
@@ -47,6 +47,10 @@ resource "aws_ecs_task_definition" "app" {
       { name = "MYSQL_HOST", value = aws_db_instance.this.address },
       { name = "MYSQL_USER", value = aws_db_instance.this.username },
       { name = "MYSQL_DB", value = var.db_name },
+      # One ALB in front. Without this, rate limiting would count every client as the ALB's address.
+      { name = "TRUST_PROXY_HOPS", value = "1" },
+      # Verify the RDS server certificate against the bundle baked into the image (see Dockerfile).
+      { name = "MYSQL_SSL_CA_FILE", value = "/app/certs/rds-global-bundle.pem" },
     ]
 
     # ECS reads the password field from the RDS-managed secret. It never appears in the task definition.

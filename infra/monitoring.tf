@@ -1,3 +1,4 @@
+# No KMS key on this topic. The AWS managed SNS key does not let CloudWatch alarms publish, so alarms would stop firing.
 resource "aws_sns_topic" "alarms" {
   name = "${local.name}-alarms"
 }

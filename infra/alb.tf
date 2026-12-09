@@ -6,6 +6,7 @@ resource "aws_lb" "app" {
   subnets            = module.vpc.public_subnets
 
   drop_invalid_header_fields = true
+  enable_deletion_protection = var.deletion_protection
 }
 
 resource "aws_lb_target_group" "app" {

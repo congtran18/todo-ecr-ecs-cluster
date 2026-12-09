@@ -22,6 +22,17 @@ variable "vpc_cidr" {
   default     = "10.20.0.0/16"
 }
 
+variable "availability_zones" {
+  description = "Two availability zones in var.region. Listed explicitly so a new AZ in the region cannot change the layout."
+  type        = list(string)
+  default     = ["us-east-1a", "us-east-1b"]
+
+  validation {
+    condition     = length(var.availability_zones) == 2
+    error_message = "Exactly two availability zones are required."
+  }
+}
+
 variable "single_nat_gateway" {
   description = "One NAT gateway shared by all subnets (cheaper). Set false for one per AZ (survives an AZ outage)."
   type        = bool
@@ -87,10 +98,16 @@ variable "db_multi_az" {
   default     = false
 }
 
-variable "db_deletion_protection" {
-  description = "Block deletion of the database. Set false only when you intend to destroy the stack."
+variable "deletion_protection" {
+  description = "Block deletion of the database and the load balancer. Set false only when you intend to destroy the stack."
   type        = bool
   default     = true
+}
+
+variable "log_retention_days" {
+  description = "How long application logs stay in CloudWatch. Must be a value CloudWatch accepts, such as 90, 365 or 731."
+  type        = number
+  default     = 365
 }
 
 variable "github_owner" {
