@@ -2,7 +2,9 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
-const testDbPath = path.join(os.tmpdir(), `task-manager-test-${process.pid}.db`);
+// A private directory per run, so no other process can pre-create the database file.
+const testDbDir = fs.mkdtempSync(path.join(os.tmpdir(), 'task-manager-test-'));
+const testDbPath = path.join(testDbDir, 'test.db');
 process.env.SQLITE_DB_LOCATION = testDbPath;
 
 const db = require('../../src/persistence/sqlite');
@@ -17,6 +19,10 @@ beforeEach(async () => {
     if (fs.existsSync(testDbPath)) {
         fs.unlinkSync(testDbPath);
     }
+});
+
+afterAll(() => {
+    fs.rmSync(testDbDir, { recursive: true, force: true });
 });
 
 afterEach(async () => {

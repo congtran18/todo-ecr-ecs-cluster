@@ -3,7 +3,9 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
-const dbPath = path.join(os.tmpdir(), `task-manager-app-${process.pid}-${Date.now()}.db`);
+// A private directory per run, so no other process can pre-create the database file.
+const dbDir = fs.mkdtempSync(path.join(os.tmpdir(), 'task-manager-app-'));
+const dbPath = path.join(dbDir, 'app.db');
 process.env.SQLITE_DB_LOCATION = dbPath;
 
 const db = require('../src/persistence');
@@ -22,7 +24,7 @@ beforeAll(async () => {
 afterAll(async () => {
     await new Promise(resolve => server.close(resolve));
     await db.teardown();
-    fs.rmSync(dbPath, { force: true });
+    fs.rmSync(dbDir, { recursive: true, force: true });
 });
 
 const json = (method, url, body) =>

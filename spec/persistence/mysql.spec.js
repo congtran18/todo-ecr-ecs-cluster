@@ -18,11 +18,13 @@ test('without a CA file the connection is plain and carries no ssl option', () =
 });
 
 describe('with MYSQL_SSL_CA_FILE', () => {
-    const caPath = path.join(os.tmpdir(), `task-manager-ca-${process.pid}.pem`);
+    // A private directory per run: a fixed name in the shared temp dir can be pre-created as a symlink.
+    const caDir = fs.mkdtempSync(path.join(os.tmpdir(), 'task-manager-ca-'));
+    const caPath = path.join(caDir, 'ca.pem');
     const pem = '-----BEGIN CERTIFICATE-----\ntest\n-----END CERTIFICATE-----\n';
 
     beforeAll(() => fs.writeFileSync(caPath, pem));
-    afterAll(() => fs.rmSync(caPath, { force: true }));
+    afterAll(() => fs.rmSync(caDir, { recursive: true, force: true }));
 
     test('the CA is loaded and the server certificate is required to verify', () => {
         const options = buildPoolOptions({ ...base, MYSQL_SSL_CA_FILE: caPath });
