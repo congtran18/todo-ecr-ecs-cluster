@@ -11,6 +11,15 @@ A containerized Node.js/Express Todo service paired with **Terraform** infrastru
 
 ## Architecture Overview
 
+```mermaid
+flowchart LR
+    Dev["Git Push / PR"] --> GHA["GitHub Actions (Jest CI)"]
+    Dev --> J["Jenkins Controller (EC2 via Terraform)"]
+    J --> D["Docker Build (Node 22 Alpine)"]
+    D --> ECR["Amazon ECR"]
+    ECR --> ECS["Amazon ECS Fargate"]
+```
+
 1. **Application Tier (`src/`, `Dockerfile`):**
    - Express REST API (`/items`, `/health`) backed by SQLite (local/container default) or MySQL (`mysql` adapter).
    - Multi-layer Alpine container running **Node.js 22** as a non-root `node` user with `/health` Docker healthchecks.
