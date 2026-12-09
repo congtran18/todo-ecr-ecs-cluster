@@ -43,3 +43,27 @@ Each entry records what was decided, why, and what it costs. A later change to a
 - **Decision:** without `acm_certificate_arn` the listener serves HTTP. With one, port 80 redirects to HTTPS.
 - **Why:** no domain is part of this repository, and an ACM certificate needs one.
 - **Cost:** plain HTTP is the default until a certificate is configured.
+
+## ADR-8: Deploy from the CI workflow, not a second workflow
+
+- **Decision:** the deploy job lives in `node.js.yml` and needs every test job. It runs only on a push to `main` with `AWS_DEPLOY_ENABLED=true`. The separate `deploy.yml` that listened to `workflow_run` is removed.
+- **Why:** the deploy builds the commit that CI tested, from the same run. `workflow_run` runs with write access in a context that zizmor flags as a dangerous trigger, and it made the deploy depend on a second run finding the first.
+- **Cost:** a failed CI job blocks the deploy, which is what we want. Re-running CI alone does not redeploy.
+
+## ADR-9: TLS to RDS, enforced on the server and verified in the app
+
+- **Decision:** the RDS parameter group sets `require_secure_transport = 1`. The app sets `MYSQL_SSL_CA_FILE` to the RDS CA bundle copied into the image at `/app/certs/rds-global-bundle.pem`, and rejects servers whose certificate does not verify.
+- **Why:** the server refuses plaintext, so a misconfigured client fails loudly. Verifying the certificate stops a spoofed endpoint from receiving the password.
+- **Cost:** the bundle in `certs/` must be refreshed from `https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem` when AWS rotates its CA, and the image rebuilt. The TLS path is not run in CI, because CI's MySQL service has no certificate. It is checked on the first deploy.
+
+## ADR-10: Rate limit by client IP, behind a known number of proxies
+
+- **Decision:** `/items` is limited to `RATE_LIMIT_PER_MINUTE` (default 120) per client. `TRUST_PROXY_HOPS=1` makes Express read the client address from `X-Forwarded-For` one hop back, which is the ALB.
+- **Why:** without the setting, every request arrives from the ALB's address, so all users share one limit of 120 a minute. The ALB appends the real client address as the last entry of `X-Forwarded-For`. With one hop, Express trusts only that entry, so a client that sends its own `X-Forwarded-For` header cannot pick the address it is limited by.
+- **Cost:** if a second proxy is added in front of the ALB, the value must go up, or clients will be counted by the wrong address. The rate limit is per process, so with several tasks the effective limit is per task.
+
+## ADR-11: `/health` checks the process, not the database
+
+- **Decision:** the ALB and the container health check call `/health`, which returns 200 whenever the process answers.
+- **Why:** a database check would also fail every task during a database outage. ECS would then replace tasks in a loop, which makes recovery slower.
+- **Cost:** a deploy with a broken database connection still passes its health checks, and the circuit breaker does not roll it back. The 5xx alarm is the signal. A readiness check is the next step if this matters more than replacement churn.
