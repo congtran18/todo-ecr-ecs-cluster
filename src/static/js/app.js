@@ -4,14 +4,14 @@ function App() {
         <Container>
             <Row>
                 <Col md={{ offset: 3, span: 6 }}>
-                    <TodoListCard />
+                    <TaskListCard />
                 </Col>
             </Row>
         </Container>
     );
 }
 
-function TodoListCard() {
+function TaskListCard() {
     const [items, setItems] = React.useState(null);
 
     React.useEffect(() => {
