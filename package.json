@@ -8,17 +8,25 @@
     "test": "jest",
     "dev": "node --watch src/index.js",
     "start": "node src/index.js",
-    "test:mysql": "jest spec/app.spec.js"
+    "test:mysql": "jest spec/app.spec.js",
+    "build:ui": "esbuild ui/app.jsx --bundle=false --minify --target=es2020 --outfile=src/static/js/app.js"
   },
   "dependencies": {
     "express": "^5.3.0",
+    "express-rate-limit": "^8.7.5",
+    "helmet": "^9.0.0",
     "mysql2": "^3.26.4",
     "wait-port": "^1.1.0"
   },
   "devDependencies": {
+    "esbuild": "^0.28.2",
     "jest": "^30.5.2"
   },
   "engines": {
     "node": ">=24.0.0"
+  },
+  "overrides": {
+    "glob": "^15.0.3",
+    "minimatch": "^11.0.12"
   }
 }
