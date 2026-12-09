@@ -14,9 +14,24 @@ const {
     MYSQL_PASSWORD_FILE: PASSWORD_FILE,
     MYSQL_DB: DB,
     MYSQL_DB_FILE: DB_FILE,
+    MYSQL_SSL_CA_FILE: SSL_CA_FILE,
 } = process.env;
 
 let pool;
+
+// TLS is on whenever MYSQL_SSL_CA_FILE is set. The server certificate is checked against that CA bundle, and the
+// connection is refused if the check fails. RDS publishes its bundle, and the image ships a copy of it.
+function buildPoolOptions(env = process.env) {
+    const caFile = env.MYSQL_SSL_CA_FILE;
+    return {
+        connectionLimit: 5,
+        host: env.MYSQL_HOST,
+        user: env.MYSQL_USER,
+        password: env.MYSQL_PASSWORD,
+        database: env.MYSQL_DB,
+        ...(caFile ? { ssl: { ca: fs.readFileSync(caFile), rejectUnauthorized: true } } : {}),
+    };
+}
 
 async function init() {
     const host = HOST_FILE ? fromFile(HOST_FILE) : HOST;
@@ -27,15 +42,17 @@ async function init() {
     await waitPort({ host, port: 3306, timeout: 15000 });
 
     pool = mysql.createPool({
-        connectionLimit: 5,
-        host,
-        user,
-        password,
-        database,
+        ...buildPoolOptions({
+            MYSQL_HOST: host,
+            MYSQL_USER: user,
+            MYSQL_PASSWORD: password,
+            MYSQL_DB: database,
+            MYSQL_SSL_CA_FILE: SSL_CA_FILE,
+        }),
     });
 
     await pool.promise().query('CREATE TABLE IF NOT EXISTS todo_items (id varchar(36), name varchar(255), completed boolean)');
-    console.log(`Connected to mysql db at host ${host}`);
+    console.log(`Connected to mysql db at host ${host}${SSL_CA_FILE ? ' over TLS' : ''}`);
 }
 
 async function teardown() {
@@ -88,4 +105,5 @@ module.exports = {
     storeItem,
     updateItem,
     removeItem,
+    buildPoolOptions,
 };
