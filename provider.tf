@@ -1,13 +1,14 @@
-
 terraform {
+  required_version = ">= 1.9.0"
+
   required_providers {
     aws = {
       source  = "hashicorp/aws"
-      version = "4.18.0"
+      version = "~> 6.75"
     }
     github = {
       source  = "integrations/github"
-      version = "4.26.1"
+      version = "~> 6.13"
     }
   }
 }
@@ -15,9 +16,7 @@ terraform {
 provider "aws" {
   region  = var.region
   profile = var.profile
-  # access_key = var.aws_access_key
-  # secret_key = var.aws_secret_key
-  # If you have entered your credentials in AWS CLI before, you do not need to use these arguments.
+  # If you have entered your credentials in AWS CLI before, you do not need to set keys here.
 }
 
 provider "github" {

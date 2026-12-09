@@ -32,8 +32,7 @@ resource "aws_security_group" "ec2-sec-gr" {
 }
 
 resource "aws_iam_role" "roleforjenkins" {
-  name                = var.jenkins_iam_role_name
-  managed_policy_arns = ["arn:aws:iam::aws:policy/AmazonEC2ContainerRegistryFullAccess", "arn:aws:iam::aws:policy/AdministratorAccess", "arn:aws:iam::aws:policy/AmazonECS_FullAccess"]
+  name = var.jenkins_iam_role_name
   assume_role_policy = jsonencode({
     Version = "2012-10-17"
     Statement = [
@@ -47,6 +46,17 @@ resource "aws_iam_role" "roleforjenkins" {
       },
     ]
   })
+}
+
+# One attachment per policy replaces the deprecated managed_policy_arns argument. The same three policies are kept.
+resource "aws_iam_role_policy_attachment" "jenkins_policies" {
+  for_each = toset([
+    "arn:aws:iam::aws:policy/AmazonEC2ContainerRegistryFullAccess",
+    "arn:aws:iam::aws:policy/AdministratorAccess",
+    "arn:aws:iam::aws:policy/AmazonECS_FullAccess",
+  ])
+  role       = aws_iam_role.roleforjenkins.name
+  policy_arn = each.value
 }
 
 resource "aws_iam_instance_profile" "ec2_profile" {
