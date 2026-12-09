@@ -4,9 +4,9 @@
 ![Node.js](https://img.shields.io/badge/Node.js-26_LTS-339933?logo=nodedotjs&logoColor=white)
 ![Express](https://img.shields.io/badge/Express-5-000000?logo=express&logoColor=white)
 ![Terraform](https://img.shields.io/badge/Terraform-AWS_IaC-5835CC?logo=terraform&logoColor=white)
-![AWS](https://img.shields.io/badge/AWS-ECR_%2B_ECS_Fargate-FF9900?logo=amazonwebservices&logoColor=white)
+![AWS](https://img.shields.io/badge/AWS-ECS_Fargate_%2B_RDS-FF9900?logo=amazonwebservices&logoColor=white)
 
-A containerized task manager: a JSON API and a small web UI on Express 5. Tasks live in SQLite by default, or in MySQL when `MYSQL_HOST` is set. The repo also holds Terraform for a Jenkins host, a GitHub Actions pipeline, and an ECS Fargate task definition.
+A task manager API and web UI on Express 5, deployed to AWS: a VPC with three subnet tiers, ECS Fargate behind an ALB, RDS MySQL with a managed password, ECR with immutable tags, and a GitHub Actions pipeline that signs in with OIDC.
 
 ---
 
@@ -14,26 +14,41 @@ A containerized task manager: a JSON API and a small web UI on Express 5. Tasks 
 
 ```mermaid
 flowchart LR
-  U[Browser] -->|HTTP| APP[Express 5 app<br/>src/app.js]
-  APP -->|node:sqlite| SQ[(SQLite file)]
-  APP -->|mysql2| MY[(MySQL)]
-  GH[GitHub Actions] -->|test, build, smoke test, validate| IMG[Container image]
-  IMG -->|run| APP
+  U[Browser] -->|HTTP or HTTPS| ALB[ALB<br/>public subnets]
+  ALB -->|port 3000| T[ECS tasks<br/>private subnets]
+  T -->|port 3306| DB[(RDS MySQL<br/>database subnets)]
+  T -->|egress| NAT[NAT gateway]
+  T -.->|password| SM[Secrets Manager]
+  T -.->|logs| CW[CloudWatch Logs]
+  GH[GitHub Actions] -->|OIDC| IAM[Deploy role]
+  GH -->|push image| ECR[ECR]
+  IAM -->|register and update| ECS[ECS service]
 ```
 
-| Layer | Where | Notes |
-|---|---|---|
-| HTTP app | `src/app.js` | Routes, JSON parsing with a 10 kB limit, JSON errors, no stack traces in responses |
-| Process | `src/index.js` | Database startup, listener, graceful shutdown on SIGINT and SIGTERM |
-| Storage | `src/persistence/` | `sqlite.js` (node:sqlite, no native addon) or `mysql.js` (mysql2). Chosen by `MYSQL_HOST` |
-| UI | `src/static/` | React and Babel loaded in the browser. See the known gaps below |
-| Container | `Dockerfile` | `node:26-alpine`, non-root `node` user, `/health` healthcheck, runs `node` directly |
-| Infrastructure | `*.tf` | Jenkins host, its security group and IAM role. See the scope note below |
-| CI | `.github/workflows/node.js.yml` | Tests on Node 24 and 26, `npm audit`, image smoke test, Terraform validate |
+| Tier | Subnets | Reachable from | Holds |
+|---|---|---|---|
+| Public | ALB, NAT gateway | Internet (80, 443) | Load balancer |
+| Private | ECS tasks | ALB only (port 3000) | Application |
+| Database | RDS | Tasks only (port 3306) | Data |
+
+The app itself has no AWS permissions. Its task role is empty. Only the execution role can read the database secret, and only for pulling the password at start.
 
 ---
 
-## API
+## Local Setup & Tests
+
+```bash
+npm ci
+npm test            # unit and API tests on SQLite, no network
+npm run test:mysql  # the same API spec against a MySQL server (MYSQL_HOST, MYSQL_USER, MYSQL_PASSWORD, MYSQL_DB)
+npm start           # http://localhost:3000
+```
+
+Requires Node.js 24 or newer. The image and CI use Node 26, and CI also runs the tests on 24. `node:sqlite` is available from Node 22.13.
+
+API, error contract and graceful shutdown are documented in the [API section](#api) and [Shutdown](#shutdown).
+
+### API
 
 | Method | Path | Body | Success | Errors |
 |---|---|---|---|---|
@@ -43,70 +58,133 @@ flowchart LR
 | `PUT` | `/items/:id` | `{"name": "...", "completed": true}` | `200` the updated item | `400` for a bad body, `404` when no item has that id |
 | `DELETE` | `/items/:id` | none | `200` | none. Deleting an unknown id also returns `200` |
 
-Every error is JSON: `{"error": "..."}`. Malformed JSON returns `400`, and a body over 10 kB returns `413`. An unknown route returns `404`. Server errors return `500` with a generic message, and the details go to the server log.
+Every error is JSON: `{"error": "..."}`. Malformed JSON returns `400`, a body over 10 kB returns `413`, and an unknown route returns `404`. Server errors return `500` with a generic message, and the details go to the server log.
 
-An item looks like `{"id": "<uuid>", "name": "buy milk", "completed": false}`.
-
----
-
-## Local Setup & Tests
-
-```bash
-npm ci
-npm test
-npm start            # http://localhost:3000
-```
-
-Requires Node.js 24 or newer. The image and CI use Node 26 (with 24 also tested). `node:sqlite` itself is available from Node 22.13.
-
-Run the container:
-
-```bash
-docker build -t task-manager .
-docker run --rm -p 3000:3000 task-manager
-curl http://localhost:3000/health
-```
-
-Configuration, all optional:
+### Configuration
 
 | Variable | Default | Purpose |
 |---|---|---|
 | `PORT` | `3000` | HTTP port |
-| `SQLITE_DB_LOCATION` | `/etc/todos/todo.db` | SQLite file. Used when `MYSQL_HOST` is unset. In the container, mount a volume on this path to keep data |
-| `MYSQL_HOST`, `MYSQL_USER`, `MYSQL_PASSWORD`, `MYSQL_DB` | unset | Switches storage to MySQL. Each also has a `_FILE` variant that reads the value from a file, for Docker or Kubernetes secrets. Values read from files are trimmed |
-
-The test suite has two layers. The route specs mock the persistence layer. `spec/app.spec.js` runs the real app on a random port against a temporary SQLite file, and covers the full create, update, list, and delete flow, the error contract, and the 404 for unknown ids.
+| `SQLITE_DB_LOCATION` | `/etc/todos/todo.db` | SQLite file. Used when `MYSQL_HOST` is unset |
+| `MYSQL_HOST`, `MYSQL_USER`, `MYSQL_PASSWORD`, `MYSQL_DB` | unset | Switches storage to MySQL. Each has a `_FILE` variant for secret files. Values read from files are trimmed |
 
 ### Shutdown
 
-On SIGTERM or SIGINT the process stops accepting connections, lets in-flight requests finish, closes the database, and exits with code 0. If that takes more than 10 seconds it exits with code 1. ECS allows 30 seconds by default, so the 10-second limit keeps the process inside that window.
+On SIGTERM or SIGINT the process stops accepting connections, finishes in-flight requests, closes the database, and exits with code 0. After 10 seconds it exits with code 1. ECS allows 30 seconds by default, and the task definition sets `stopTimeout` to 30.
 
 ---
 
-## Terraform
+## Infrastructure
 
-Copy the example variables file before customizing credentials (never commit `*.tfvars`):
+Terraform lives in [`infra/`](infra/). Every resource name starts with `task-manager-prod`.
+
+| File | Creates |
+|---|---|
+| `network.tf` | VPC (`terraform-aws-modules/vpc` 6.9.0), three subnet tiers in two AZs, NAT gateway, and the chained security groups |
+| `database.tf` | RDS MySQL 8.4, encrypted, with a managed master password in Secrets Manager |
+| `ecr.tf` | Repository with immutable tags, scan on push, and a 30-image lifecycle rule |
+| `ecs.tf` | Cluster with Container Insights, Fargate task definition, service with a deployment circuit breaker, CPU autoscaling |
+| `alb.tf` | Application Load Balancer, target group with a `/health` check, and HTTP or HTTPS listeners |
+| `iam.tf` | Execution role, GitHub OIDC provider, and the deploy role |
+| `monitoring.tf` | Alarms for ALB 5xx, unhealthy targets, ECS CPU, RDS CPU, and RDS free storage. Optional email |
+| `removed.tf` | Drops the old Jenkins host from state without deleting it (ADR-6) |
+
+Decisions and their costs are in [`docs/decisions.md`](docs/decisions.md).
+
+### First deployment
+
+Each step is run once, in order.
+
+1. **Create the state bucket** in your account, with versioning, default encryption, and public access blocked. Terraform does not create this bucket itself.
+2. **Configure the backend:**
+   ```bash
+   cd infra
+   cp backend.hcl.example backend.hcl        # set the bucket name
+   terraform init -backend-config=backend.hcl
+   ```
+3. **Create the registry first.** A full apply needs an image that exists:
+   ```bash
+   terraform apply -target=aws_ecr_repository.app -var image_uri=unused
+   ```
+4. **Push the first image** with the SHA of the commit you are deploying:
+   ```bash
+   REGISTRY=$(terraform output -raw ecr_repository_url | cut -d/ -f1)
+   aws ecr get-login-password --region us-east-1 | docker login --username AWS --password-stdin "$REGISTRY"
+   docker build -t "$(terraform output -raw ecr_repository_url):$(git rev-parse HEAD)" ..
+   docker push "$(terraform output -raw ecr_repository_url):$(git rev-parse HEAD)"
+   ```
+5. **Apply everything:**
+   ```bash
+   terraform apply -var image_uri="$(terraform output -raw ecr_repository_url):$(git rev-parse HEAD)" \
+     -var alarm_email=you@example.com
+   ```
+   Pass `-var acm_certificate_arn=...` as well when you have a certificate.
+6. **Configure GitHub.** Create an environment named `production` and add these, then run the deploy workflow:
+
+   | Name | Kind | Set to |
+   |---|---|---|
+   | `AWS_DEPLOY_ROLE_ARN` | environment variable | `terraform output -raw github_deploy_role_arn` |
+   | `AWS_REGION` | environment variable | `us-east-1` |
+   | `ECR_REPOSITORY` | environment variable | `task-manager` |
+   | `ECS_CLUSTER` | environment variable | `task-manager-prod` |
+   | `ECS_SERVICE` | environment variable | `task-manager-prod` |
+   | `ECS_TASK_FAMILY` | environment variable | `task-manager-prod` |
+   | `AWS_DEPLOY_ENABLED` | **repository** variable | `true` |
+
+   Also add a required reviewer to the `production` environment. Without one, every green CI run on `main` deploys.
+
+   The deploy job's `if` reads `AWS_DEPLOY_ENABLED` before the environment is applied, so that one must be a repository variable.
+
+### Destroying the stack
+
+Deletion protection is on by default for the database (`db_deletion_protection`). To tear the stack down:
 
 ```bash
-cp terraform.tfvars.example terraform.tfvars
-terraform init
-terraform plan
+terraform apply -var db_deletion_protection=false -var image_uri=unused   # turns protection off
+terraform destroy -var image_uri=unused
 ```
 
-Scope: this code creates a security group, an IAM role with an instance profile, and an EC2 Jenkins host with Docker and AWS CLI v2. The ECR repository, the ECS cluster, and the ECS service are not created here. `task_definition.json` is a template for the task, not a deployed resource.
-
-Pinned providers: AWS `~> 6.75`, GitHub `~> 6.13`. Terraform `>= 1.9.0`. CI runs `fmt`, `init -backend=false`, and `validate`.
-
-Review before applying. The Jenkins role currently has `AdministratorAccess`, and the security group opens SSH and Jenkins to `0.0.0.0/0`. Both are kept as they are, so the current pipeline keeps working. Narrow them once the pipeline's real permissions are known.
+The database keeps a final snapshot named `task-manager-prod-mysql-final`. Delete it by hand when you no longer need it. The Jenkins host from the old setup is not touched by `destroy`. Remove it in the console if it still exists.
 
 ---
 
 ## Delivery
 
-| Path | Status | What it does |
+| Workflow | Trigger | What it does |
 |---|---|---|
-| GitHub Actions (`node.js.yml`) | Active on every push and pull request to `main` | Tests, audit, image smoke test, Terraform validate. It does not push an image or deploy |
-| `Jenkinsfile` | Legacy, not verified | Builds the image, pushes to ECR, runs `aws ecs update-service`. Contains a placeholder ECR registry and the older names `to-do-app` and `todo` |
+| `node.js.yml` (CI) | Push or pull request to `main` | Tests on Node 24 and 26, `npm audit`, the app spec against MySQL 8.4, an image smoke test, and `terraform validate` |
+| `deploy.yml` | CI succeeds on `main` | Builds and pushes the image tagged with the commit SHA, registers a new task definition revision, and waits for the service to become stable. ECS rolls back if the new tasks fail their health checks |
+
+The deploy job assumes the role through OIDC for the `production` environment. It holds no static AWS keys.
+
+---
+
+## Operating
+
+| Signal | Source | Next Action |
+|---|---|---|
+| ALB 5xx above 5 in 5 minutes, twice | `task-manager-prod-alb-5xx` alarm | Open the target group's logs in CloudWatch, then check the last deploy |
+| A task fails its health check for 3 minutes | `task-manager-prod-unhealthy-targets` alarm | Read the task's stopped reason in the ECS console. Circuit breaker rolls back a failed deploy automatically |
+| CPU above 85% for 10 minutes | `task-manager-prod-ecs-cpu` alarm | Autoscaling adds tasks up to `max_capacity`. Raise it if the alarm keeps firing |
+| Database CPU or storage | `task-manager-prod-db-cpu`, `-db-storage` alarms | Raise `db_instance_class` or `max_allocated_storage` |
+
+Logs are in CloudWatch Logs group `/ecs/task-manager-prod`, kept for 30 days.
+
+---
+
+## Costs
+
+Every resource below bills while it exists. The NAT gateway, ALB, and RDS instance bill by the hour even when no one uses them. Price the stack with the AWS Pricing Calculator before the first apply. This README does not state prices, because they were not checked against the current price list.
+
+| Resource | Bills by | Setting that changes it |
+|---|---|---|
+| NAT gateway | Hour plus data processed | `single_nat_gateway` |
+| Application Load Balancer | Hour plus capacity units | Fixed |
+| Fargate tasks | vCPU and GB per hour | `task_cpu`, `task_memory`, `min_capacity`, `max_capacity` |
+| RDS instance and storage | Hour, GB-month, backups | `db_instance_class`, `db_multi_az` |
+| ECR storage | GB-month | Lifecycle rule keeps 30 images |
+| CloudWatch Logs, alarms, Container Insights | GB ingested, alarm count | `retention_in_days` is 30 |
+| Secrets Manager | Per secret per month | One secret |
 
 ---
 
@@ -114,15 +192,11 @@ Review before applying. The Jenkins role currently has `AdministratorAccess`, an
 
 | Gap | Why it matters | Next Action |
 |---|---|---|
-| No deploy job in GitHub Actions | A merged change does not reach ECS without Jenkins | Add an OIDC role and an ECR push, then deploy with an immutable image tag (the commit SHA), not `latest` |
-| Terraform keeps state locally | State holds the GitHub token passed as a variable | Move state to S3 with locking (`use_lockfile` on Terraform 1.10 or newer) before any shared use |
-| The token is passed to a `remote-exec` over SSH | It ends up in the command line, the logs, and the state | Use `user_data` with a secret store, or an SSM parameter, instead of inline SSH |
-| The provisioner downloads a tarball from another GitHub repo | Anyone with access to that repo can change what runs on the host | Remove the download, and take the code from this repo at a pinned commit |
-| The Jenkins role has `AdministratorAccess` | Any compromise of the host gives full account access | Replace it with the three actions the pipeline uses (ECR push, ECS update, and the pass role) |
-| The ECS task has no log configuration, no healthcheck, and no resource limits in its definition | Logs are lost, and a stuck task is not replaced | Add `awslogs`, the container healthcheck, and a stop timeout to `task_definition.json` |
-| Tables have no primary key | Duplicate ids are possible | Add `PRIMARY KEY (id)` in a migration. The current tables are created with `IF NOT EXISTS`, so existing tables need a manual change |
-| The UI loads React and Babel in the browser | Slower first load, and a larger attack surface than a build step | Move the UI to a Vite build, and keep the API unchanged |
-| Container image not scanned | Vulnerabilities in the base image go unnoticed | Add a Trivy step to the CI image job |
+| The UI loads React and Babel in the browser | Slower first load and a larger attack surface than a build step | Move the UI to a Vite build, and keep the API unchanged |
+| One NAT gateway by default | An AZ outage cuts off outbound traffic from the tasks | Set `single_nat_gateway = false` when availability matters more than cost |
+| HTTP by default | Traffic is not encrypted without a certificate | Set `acm_certificate_arn` once a domain is in place |
+| Terraform is verified only with `validate` here | No AWS account was available, so `plan` and `apply` have not run | Run `plan` against the account, then `apply` |
+| Image is not scanned in CI | Vulnerabilities in the base image go unnoticed | ECR scans on push, so review the findings after each deploy. Add Trivy to CI if you want failures on high severity |
 
 ---
 

@@ -1,0 +1,6 @@
+# Copy to backend.hcl, fill in the bucket, then: terraform init -backend-config=backend.hcl
+bucket       = "replace-with-your-state-bucket"
+key          = "task-manager/prod/terraform.tfstate"
+region       = "us-east-1"
+encrypt      = true
+use_lockfile = true
