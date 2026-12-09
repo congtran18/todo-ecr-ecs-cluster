@@ -82,3 +82,11 @@ test('it returns undefined for an unknown id', async () => {
     await db.init();
     expect(await db.getItem('missing')).toBeUndefined();
 });
+
+test('updateItem reports whether an item was found', async () => {
+    await db.init();
+    await db.storeItem(ITEM);
+
+    expect(await db.updateItem(ITEM.id, { name: 'renamed', completed: true })).toBe(true);
+    expect(await db.updateItem('missing-id', { name: 'x', completed: false })).toBe(false);
+});

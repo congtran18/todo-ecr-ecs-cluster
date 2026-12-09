@@ -1,40 +1,32 @@
-const express = require('express');
-const path = require('node:path');
 const db = require('./persistence');
-const getItems = require('./routes/getItems');
-const addItem = require('./routes/addItem');
-const updateItem = require('./routes/updateItem');
-const deleteItem = require('./routes/deleteItem');
+const { createApp } = require('./app');
 
-const app = express();
-const PORT = process.env.PORT || 3000;
+const PORT = Number(process.env.PORT) || 3000;
+// ECS gives a task 30 seconds by default between SIGTERM and SIGKILL. Stay well inside that.
+const SHUTDOWN_TIMEOUT_MS = 10_000;
 
-app.use(express.json());
-app.use(express.static(path.join(__dirname, 'static')));
+let server;
 
-app.get('/health', (_req, res) => {
-    res.json({ status: 'ok' });
+async function start() {
+    await db.init();
+    server = createApp().listen(PORT, () => console.log(`Listening on port ${PORT}`));
+}
+
+async function shutdown(signal) {
+    console.log(`${signal} received, shutting down`);
+    const force = setTimeout(() => process.exit(1), SHUTDOWN_TIMEOUT_MS);
+    force.unref();
+
+    // Stop taking requests and let in-flight ones finish, then release the database.
+    if (server) await new Promise(resolve => server.close(resolve));
+    await db.teardown().catch(() => {});
+    process.exit(0);
+}
+
+process.on('SIGINT', () => shutdown('SIGINT'));
+process.on('SIGTERM', () => shutdown('SIGTERM'));
+
+start().catch(err => {
+    console.error(err);
+    process.exit(1);
 });
-app.get('/items', getItems);
-app.post('/items', addItem);
-app.put('/items/:id', updateItem);
-app.delete('/items/:id', deleteItem);
-
-db.init()
-    .then(() => {
-        app.listen(PORT, () => console.log(`Listening on port ${PORT}`));
-    })
-    .catch((err) => {
-        console.error(err);
-        process.exit(1);
-    });
-
-const gracefulShutdown = () => {
-    db.teardown()
-        .catch(() => {})
-        .then(() => process.exit());
-};
-
-process.on('SIGINT', gracefulShutdown);
-process.on('SIGTERM', gracefulShutdown);
-process.on('SIGUSR2', gracefulShutdown);

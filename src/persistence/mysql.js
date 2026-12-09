@@ -64,14 +64,16 @@ async function storeItem(item) {
         ]);
 }
 
+// Resolves to true when a row changed, false when no item has this id.
 async function updateItem(id, item) {
-    await pool
+    const [result] = await pool
         .promise()
         .query('UPDATE todo_items SET name=?, completed=? WHERE id=?', [
             item.name ?? null,
             item.completed ? 1 : 0,
             id,
         ]);
+    return result.affectedRows > 0;
 }
 
 async function removeItem(id) {

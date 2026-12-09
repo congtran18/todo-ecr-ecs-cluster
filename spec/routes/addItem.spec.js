@@ -8,6 +8,8 @@ jest.mock('../../src/persistence', () => ({
     getItem: jest.fn(),
 }));
 
+beforeEach(() => jest.clearAllMocks());
+
 test('it stores item correctly', async () => {
     const id = 'something-not-a-uuid';
     const spy = jest.spyOn(crypto, 'randomUUID').mockReturnValue(id);
@@ -36,4 +38,15 @@ test('it stores item correctly', async () => {
     expect(res.send).toHaveBeenCalledWith(expectedItem);
 
     spy.mockRestore();
+});
+
+test('it rejects a missing or empty name with 400 and stores nothing', async () => {
+    const res = { status: jest.fn().mockReturnThis(), send: jest.fn() };
+
+    await addItem({ body: undefined }, res);
+    await addItem({ body: { name: '   ' } }, res);
+    await addItem({ body: { name: 'x'.repeat(256) } }, res);
+
+    expect(res.status.mock.calls).toEqual([[400], [400], [400]]);
+    expect(db.storeItem).not.toHaveBeenCalled();
 });

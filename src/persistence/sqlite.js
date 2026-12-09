@@ -38,12 +38,14 @@ async function storeItem(item) {
     );
 }
 
+// Resolves to true when a row changed, false when no item has this id.
 async function updateItem(id, item) {
-    db.prepare('UPDATE todo_items SET name=?, completed=? WHERE id = ?').run(
+    const { changes } = db.prepare('UPDATE todo_items SET name=?, completed=? WHERE id = ?').run(
         item.name ?? null,
         item.completed ? 1 : 0,
         id,
     );
+    return changes > 0;
 }
 
 async function removeItem(id) {

@@ -9,6 +9,8 @@ jest.mock('../../src/persistence', () => ({
     updateItem: jest.fn(),
 }));
 
+beforeEach(() => jest.clearAllMocks());
+
 test('it updates items correctly', async () => {
     const req = {
         params: {
@@ -23,7 +25,8 @@ test('it updates items correctly', async () => {
         send: jest.fn()
     };
 
-    db.getItem.mockReturnValue(Promise.resolve(ITEM));
+    db.updateItem.mockResolvedValue(true);
+    db.getItem.mockResolvedValue(ITEM);
 
     await updateItem(req, res);
 
@@ -39,4 +42,27 @@ test('it updates items correctly', async () => {
 
     expect(res.send.mock.calls[0].length).toBe(1);
     expect(res.send.mock.calls[0][0]).toEqual(ITEM);
+});
+
+test('it answers 404 when no item has that id', async () => {
+    const req = { params: { id: 'missing' }, body: { name: 'x', completed: true } };
+    const res = { status: jest.fn().mockReturnThis(), send: jest.fn() };
+
+    db.updateItem.mockResolvedValue(false);
+
+    await updateItem(req, res);
+
+    expect(res.status).toHaveBeenCalledWith(404);
+    expect(db.getItem).not.toHaveBeenCalled();
+});
+
+test('it rejects a body without a valid name or completed flag', async () => {
+    const res = { status: jest.fn().mockReturnThis(), send: jest.fn() };
+
+    await updateItem({ params: { id: '1' }, body: { name: '', completed: true } }, res);
+    await updateItem({ params: { id: '1' }, body: { name: 'ok', completed: 'yes' } }, res);
+    await updateItem({ params: { id: '1' } }, res);
+
+    expect(res.status.mock.calls).toEqual([[400], [400], [400]]);
+    expect(db.updateItem).not.toHaveBeenCalled();
 });
