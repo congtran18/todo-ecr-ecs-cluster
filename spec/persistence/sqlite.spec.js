@@ -2,7 +2,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
-const testDbPath = path.join(os.tmpdir(), `lend-todo-test-${process.pid}.db`);
+const testDbPath = path.join(os.tmpdir(), `task-manager-test-${process.pid}.db`);
 process.env.SQLITE_DB_LOCATION = testDbPath;
 
 const db = require('../../src/persistence/sqlite');
@@ -68,4 +68,17 @@ test('it can get a single item', async () => {
 
     const item = await db.getItem(ITEM.id);
     expect(item).toEqual(ITEM);
+});
+
+test('it stores a nameless item as NULL instead of failing the bind', async () => {
+    await db.init();
+    await db.storeItem({ id: 'no-name', completed: false });
+
+    const item = await db.getItem('no-name');
+    expect(item).toEqual({ id: 'no-name', name: null, completed: false });
+});
+
+test('it returns undefined for an unknown id', async () => {
+    await db.init();
+    expect(await db.getItem('missing')).toBeUndefined();
 });

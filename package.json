@@ -1,7 +1,7 @@
 {
-  "name": "todo-ecr-ecs-cluster",
-  "version": "1.0.0",
-  "description": "Node.js Todo service deployed to AWS ECS Fargate and ECR using Terraform and Jenkins/GitHub Actions CI/CD",
+  "name": "task-manager",
+  "version": "2.0.0",
+  "description": "Task manager API and web UI on Express 5, with SQLite or MySQL storage, packaged as a container for AWS ECS Fargate",
   "main": "src/index.js",
   "license": "Apache-2.0",
   "scripts": {
@@ -10,15 +10,14 @@
     "start": "node src/index.js"
   },
   "dependencies": {
-    "express": "^4.21.2",
-    "mysql": "^2.18.1",
-    "sqlite3": "^5.1.7",
-    "wait-port": "^0.2.14"
+    "express": "^5.3.0",
+    "mysql2": "^3.26.4",
+    "wait-port": "^1.1.0"
   },
   "devDependencies": {
-    "jest": "^29.7.0"
+    "jest": "^30.5.2"
   },
   "engines": {
-    "node": ">=20.0.0"
+    "node": ">=24.0.0"
   }
 }

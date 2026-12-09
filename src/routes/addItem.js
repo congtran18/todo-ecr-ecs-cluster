@@ -4,7 +4,7 @@ const db = require('../persistence');
 module.exports = async (req, res) => {
     const item = {
         id: crypto.randomUUID(),
-        name: req.body.name,
+        name: req.body?.name,
         completed: false,
     };
 
